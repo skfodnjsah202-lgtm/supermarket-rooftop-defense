@@ -1117,20 +1117,139 @@ ${tagText}`;
     this.statusPanel = panel;
   }
 
-  openUpgradePanel() {
-    if (this.upgradePanel || gameState.isGameOver || gameState.isStageClear) return;
-    const panel = this.add.container(WIDTH / 2, HEIGHT / 2).setDepth(40);
-    const bg = this.add.rectangle(0, 0, 500, 410, 0x111827, 0.96);
-    bg.setStrokeStyle(3, 0xffffff);
-    const title = this.add.text(0, -170, "능력치 업그레이드", { fontSize: "28px", color: "#ffffff" }).setOrigin(0.5);
-    const buttons = [this.createUpgradeButton(0, -110, "damage"), this.createUpgradeButton(0, -55, "fireRate"), this.createUpgradeButton(0, 0, "range"), this.createUpgradeButton(0, 55, "resourceGain"), this.createUpgradeButton(0, 110, "repair")];
-    const closeButton = this.add.text(0, 170, "닫기", { fontSize: "24px", color: "#ffffff", backgroundColor: "#475569", padding: { x: 24, y: 10 } }).setOrigin(0.5).setInteractive().on("pointerdown", () => {
-      panel.destroy();
-      this.upgradePanel = null;
-    });
-    panel.add([bg, title, ...buttons, closeButton]);
-    this.upgradePanel = panel;
-  }
+  openStatusPanel() {
+  if (this.statusPanel) return;
+
+  progressState.statusAlert = false;
+  this.updateStatusAlertUI();
+
+  const panel = this.add.container(WIDTH / 2, HEIGHT / 2).setDepth(45);
+
+  const bg = this.add.rectangle(0, 0, 760, 500, 0x111827, 0.96);
+  bg.setStrokeStyle(3, 0xffffff);
+
+  const line = String.fromCharCode(10);
+
+  const tagText = Object.entries(progressState.tagCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([tag, count]) => `#${tag} ${count}`)
+    .join("  ") || "없음";
+
+  const effectText = progressState.obtainedEffects
+    .slice()
+    .reverse()
+    .map((effect) => `· [${effect.grade}] ${effect.name}`)
+    .join(line) || "없음";
+
+  const synergyText = progressState.activeSynergies
+    .map((synergy) => `★ ${synergy.name}: ${synergy.desc}`)
+    .join(line) || "없음";
+
+  const text = [
+    "내 상태창",
+    "",
+    `공격력: ${Math.round(playerStats.damage)}`,
+    `연사력: ${playerStats.fireRate.toFixed(2)}/초`,
+    `사거리: ${playerStats.range}`,
+    `자원 획득량: x${playerStats.resourceGain.toFixed(2)}`,
+    `치명타 확률: ${Math.round(playerStats.critChance * 100)}%`,
+    `치명타 피해: x${playerStats.critDamage.toFixed(2)}`,
+    `전기/화염/냉각/독성 피해: ${playerStats.electricDamage}/${playerStats.fireDamage}/${playerStats.iceDamage}/${playerStats.poisonDamage}`,
+    `적 둔화: ${Math.round(playerStats.slowEnemies * 100)}%`,
+    `건물 피해 감소: ${Math.round(playerStats.buildingDamageReduction * 100)}%`,
+    `처치 폭발: ${playerStats.explosionOnKill ? "ON" : "OFF"}`,
+    `체인 라이트닝: ${playerStats.chainLightning ? "ON" : "OFF"}`,
+    `미사일 지원: ${playerStats.missileRain ? "ON" : "OFF"}`,
+    `터렛 수: ${playerStats.allyCount}`,
+    "",
+    "태그",
+    tagText,
+    "",
+    "활성 시너지",
+    synergyText,
+    "",
+    "획득 효과",
+    effectText,
+  ];
+
+  panel.add(bg);
+
+  const maskShape = this.make.graphics({ x: 0, y: 0, add: false });
+  maskShape.fillStyle(0xffffff);
+  maskShape.fillRect(WIDTH / 2 - 360, HEIGHT / 2 - 220, 720, 390);
+
+  const content = this.add.container(0, 0);
+
+  const statusText = this.add.text(-350, -225, text.join(line), {
+    fontSize: "17px",
+    color: "#ffffff",
+    lineSpacing: 5,
+    wordWrap: { width: 700 },
+  });
+
+  content.add(statusText);
+  content.setMask(maskShape.createGeometryMask());
+  panel.add(content);
+
+  let scrollY = 0;
+  const minScrollY = Math.min(0, 390 - statusText.height - 30);
+
+  const wheelHandler = (pointer, gameObjects, deltaX, deltaY) => {
+    if (!this.statusPanel) return;
+    scrollY = Phaser.Math.Clamp(scrollY - deltaY * 0.45, minScrollY, 0);
+    content.y = scrollY;
+  };
+
+  this.input.on("wheel", wheelHandler);
+
+  let dragging = false;
+  let lastY = 0;
+
+  const dragZone = this.add.rectangle(0, -25, 720, 390, 0xffffff, 0.001)
+    .setInteractive()
+    .setDepth(46);
+
+  dragZone.on("pointerdown", (pointer) => {
+    dragging = true;
+    lastY = pointer.y;
+  });
+
+  dragZone.on("pointermove", (pointer) => {
+    if (!dragging) return;
+    const dy = pointer.y - lastY;
+    lastY = pointer.y;
+    scrollY = Phaser.Math.Clamp(scrollY + dy, minScrollY, 0);
+    content.y = scrollY;
+  });
+
+  dragZone.on("pointerup", () => {
+    dragging = false;
+  });
+
+  dragZone.on("pointerout", () => {
+    dragging = false;
+  });
+
+  const hint = this.add.text(0, 178, "마우스 휠 / 터치 드래그로 스크롤", {
+    fontSize: "14px",
+    color: "#94a3b8",
+  }).setOrigin(0.5);
+
+  const closeButton = this.add.text(0, 220, "닫기", {
+    fontSize: "24px",
+    color: "#ffffff",
+    backgroundColor: "#475569",
+    padding: { x: 24, y: 10 },
+  }).setOrigin(0.5).setInteractive().on("pointerdown", () => {
+    this.input.off("wheel", wheelHandler);
+    maskShape.destroy();
+    panel.destroy();
+    this.statusPanel = null;
+  });
+
+  panel.add([dragZone, hint, closeButton]);
+  this.statusPanel = panel;
+}
 
   createUpgradeButton(x, y, key) {
     const data = upgradeData[key];
